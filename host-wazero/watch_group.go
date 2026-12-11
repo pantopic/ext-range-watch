@@ -13,19 +13,19 @@ import (
 )
 
 type watchGroup struct {
-	sync.WaitGroup
 	sync.RWMutex
+	sync.WaitGroup
 
+	active   bool
 	id       uint64
 	list     *watchList
 	out      chan []watchMsg
-	active   bool
-	watches  map[string]*watch
 	unsynced map[string]*watch
+	watches  map[string]*watch
 }
 
-func newWatchGroup() (wg *watchGroup) {
-	wg = &watchGroup{}
+func newWatchGroup(list *watchList) (wg *watchGroup) {
+	wg = &watchGroup{list: list}
 	return
 }
 
@@ -111,7 +111,6 @@ func (wg *watchGroup) key(id []byte) string {
 func (wg *watchGroup) start(ctx context.Context) {
 	wg.Lock()
 	defer wg.Unlock()
-	wg.list = getWatchList(ctx)
 	wg.id = wg.list.groupID.Add(1)
 	wg.out = make(chan []watchMsg, 10<<10)
 	wg.watches = make(map[string]*watch)
@@ -196,8 +195,8 @@ func (wg *watchGroup) start(ctx context.Context) {
 			wazeropool.FromContext(ctx).Run(func(mod api.Module) {
 				setData(mod, meta, b)
 				setErr(mod, meta, nil)
-				if _, err := mod.ExportedFunction("__range_watch_recv").Call(ctx); err != nil {
-					slog.Error("Error __range_watch_recv A", "err", err.Error())
+				if _, err := mod.ExportedFunction("__range_watch_recv").Call(ctx, wg.id); err != nil {
+					slog.Error("Error __range_watch_recv A", "err", err.Error(), "wg.id", wg.id)
 					return
 				}
 				if err := getErr(mod, meta); err != nil {

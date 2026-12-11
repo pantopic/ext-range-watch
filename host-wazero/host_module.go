@@ -19,9 +19,9 @@ import (
 const Name = "pantopic/ext-range-watch"
 
 var (
-	ctxKeyMeta      = Name + `/meta`
-	ctxKeyGroup     = Name + `/group`
-	ctxKeyWatchList = Name + `/watch_list`
+	ctxKeyMeta   = Name + `/meta`
+	ctxKeyGroups = Name + `/groups`
+	ctxKeyLists  = Name + `/lists`
 )
 
 type meta struct {
@@ -56,11 +56,56 @@ func (h *hostModule) Name() string {
 }
 func (h *hostModule) Stop() {}
 
+// InitContext retrieves the meta page from the wasm module
+func (h *hostModule) InitContext(ctx context.Context, m api.Module) (context.Context, error) {
+	fn := m.ExportedFunction(`__range_watch`)
+	if fn == nil {
+		return ctx, nil
+	}
+	stack, err := fn.Call(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	meta := &meta{}
+	ptr := uint32(stack[0])
+	for i, v := range []*uint32{
+		&meta.ptrBuf,
+		&meta.ptrBufCap,
+		&meta.ptrBufLen,
+		&meta.ptrErr,
+		&meta.ptrErrCap,
+		&meta.ptrErrLen,
+		&meta.ptrVal,
+	} {
+		*v = readUint32(m, ptr+uint32(4*i))
+	}
+	return context.WithValue(ctx, ctxKeyMeta, meta), nil
+}
+
+func (h *hostModule) ContextCopy(dst, src context.Context) context.Context {
+	v := src.Value(ctxKeyMeta)
+	if v == nil {
+		return dst
+	}
+	dst = context.WithValue(dst, ctxKeyMeta, v.(*meta))
+	if v := src.Value(ctxKeyLists); v != nil {
+		dst = context.WithValue(dst, ctxKeyLists, v.(*watchListMap))
+		if v := src.Value(ctxKeyGroups); v != nil && v.(*watchGroupMap).active() {
+			dst = context.WithValue(dst, ctxKeyGroups, v.(*watchGroupMap))
+		} else {
+			dst = context.WithValue(dst, ctxKeyGroups, newWatchGroupMap(dst))
+		}
+	} else {
+		dst = context.WithValue(dst, ctxKeyLists, newWatchListMap(dst))
+	}
+	return dst
+}
+
 // Register instantiates the host module, making it available to all module instances in this runtime
 func (h *hostModule) Register(ctx context.Context, r wazero.Runtime) (err error) {
 	builder := r.NewHostModuleBuilder(Name)
 	register := func(name string, fn func(ctx context.Context, m api.Module, stack []uint64)) {
-		builder = builder.NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(fn), nil, nil).Export(name)
+		builder = builder.NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(fn), []api.ValueType{api.ValueTypeI64}, nil).Export(name)
 	}
 	for name, fn := range map[string]any{
 		"__range_watch_queue": func(ctx context.Context, list *watchList, val uint64, keys [][]byte) {
@@ -176,7 +221,7 @@ func (h *hostModule) Register(ctx context.Context, r wazero.Runtime) (err error)
 					wazeropool.FromContext(ctx).Run(func(mod api.Module) {
 						setData(mod, meta, b)
 						setErr(mod, meta, nil)
-						if _, err := mod.ExportedFunction("__range_watch_recv").Call(ctx); err != nil {
+						if _, err := mod.ExportedFunction("__range_watch_recv").Call(ctx, group.list.id); err != nil {
 							slog.Error("Error __range_watch_recv A", "err", err.Error())
 							return
 						}
@@ -203,12 +248,12 @@ func (h *hostModule) Register(ctx context.Context, r wazero.Runtime) (err error)
 		switch fn := fn.(type) {
 		case func(ctx context.Context, watches *watchList):
 			register(name, func(ctx context.Context, m api.Module, stack []uint64) {
-				fn(ctx, getWatchList(ctx))
+				fn(ctx, getWatchList(ctx, stack[0]))
 			})
 		case func(ctx context.Context, watches *watchList, val uint64, keys [][]byte):
 			register(name, func(ctx context.Context, m api.Module, stack []uint64) {
 				meta := get[*meta](ctx, ctxKeyMeta)
-				fn(ctx, getWatchList(ctx), getVal(m, meta), keys(m, meta))
+				fn(ctx, getWatchList(ctx, stack[0]), getVal(m, meta), keys(m, meta))
 			})
 		case func(group *watchGroup, id, from, to []byte, synced bool) error:
 			register(name, func(ctx context.Context, m api.Module, stack []uint64) {
@@ -217,7 +262,7 @@ func (h *hostModule) Register(ctx context.Context, r wazero.Runtime) (err error)
 				if len(k) != 3 {
 					panic(`expected 3 args`)
 				}
-				fn(getWatchGroup(ctx),
+				fn(getWatchGroup(ctx, stack[0]),
 					append([]byte{}, k[0]...),
 					append([]byte{}, k[1]...),
 					append([]byte{}, k[2]...),
@@ -227,18 +272,18 @@ func (h *hostModule) Register(ctx context.Context, r wazero.Runtime) (err error)
 		case func(ctx context.Context, wg *watchGroup, id []byte) error:
 			register(name, func(ctx context.Context, m api.Module, stack []uint64) {
 				meta := get[*meta](ctx, ctxKeyMeta)
-				err := fn(ctx, getWatchGroup(ctx), getData(m, meta))
+				err := fn(ctx, getWatchGroup(ctx, stack[0]), getData(m, meta))
 				setErr(m, meta, err)
 			})
 		case func(wg *watchGroup, id []byte) error:
 			register(name, func(ctx context.Context, m api.Module, stack []uint64) {
 				meta := get[*meta](ctx, ctxKeyMeta)
-				err := fn(getWatchGroup(ctx), getData(m, meta))
+				err := fn(getWatchGroup(ctx, stack[0]), getData(m, meta))
 				setErr(m, meta, err)
 			})
 		case func(ctx context.Context, wg *watchGroup):
 			register(name, func(ctx context.Context, m api.Module, stack []uint64) {
-				fn(ctx, getWatchGroup(ctx))
+				fn(ctx, getWatchGroup(ctx, stack[0]))
 			})
 		default:
 			log.Panicf("Method signature implementation missing: %#v", fn)
@@ -248,57 +293,16 @@ func (h *hostModule) Register(ctx context.Context, r wazero.Runtime) (err error)
 	return
 }
 
-// InitContext retrieves the meta page from the wasm module
-func (h *hostModule) InitContext(ctx context.Context, m api.Module) (context.Context, error) {
-	fn := m.ExportedFunction(`__range_watch`)
-	if fn == nil {
-		return ctx, nil
-	}
-	stack, err := fn.Call(ctx)
-	if err != nil {
-		return ctx, err
-	}
-	meta := &meta{}
-	ptr := uint32(stack[0])
-	for i, v := range []*uint32{
-		&meta.ptrBuf,
-		&meta.ptrBufCap,
-		&meta.ptrBufLen,
-		&meta.ptrErr,
-		&meta.ptrErrCap,
-		&meta.ptrErrLen,
-		&meta.ptrVal,
-	} {
-		*v = readUint32(m, ptr+uint32(4*i))
-	}
-	return context.WithValue(ctx, ctxKeyMeta, meta), nil
+func getWatchListMap(ctx context.Context) *watchListMap {
+	return get[*watchListMap](ctx, ctxKeyLists)
 }
 
-func (h *hostModule) ContextCopy(dst, src context.Context) context.Context {
-	v := src.Value(ctxKeyMeta)
-	if v == nil {
-		return dst
-	}
-	dst = context.WithValue(dst, ctxKeyMeta, v.(*meta))
-	if v := src.Value(ctxKeyWatchList); v != nil {
-		dst = context.WithValue(dst, ctxKeyWatchList, v.(*watchList))
-		if v := src.Value(ctxKeyGroup); v != nil && v.(*watchGroup).active {
-			dst = context.WithValue(dst, ctxKeyGroup, v.(*watchGroup))
-		} else {
-			dst = context.WithValue(dst, ctxKeyGroup, newWatchGroup())
-		}
-	} else {
-		dst = context.WithValue(dst, ctxKeyWatchList, newWatchList(dst))
-	}
-	return dst
+func getWatchList(ctx context.Context, id uint64) *watchList {
+	return getWatchListMap(ctx).get(id)
 }
 
-func getWatchList(ctx context.Context) *watchList {
-	return get[*watchList](ctx, ctxKeyWatchList)
-}
-
-func getWatchGroup(ctx context.Context) *watchGroup {
-	return get[*watchGroup](ctx, ctxKeyGroup)
+func getWatchGroup(ctx context.Context, id uint64) *watchGroup {
+	return get[*watchGroupMap](ctx, ctxKeyGroups).get(id)
 }
 
 func dataBuf(m api.Module, meta *meta) []byte {

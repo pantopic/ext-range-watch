@@ -13,8 +13,8 @@ pub var _err: [_err_cap_default]u8 = undefined;
 pub var _val: u64 = 0;
 pub var _meta: [7]u32 = undefined;
 
-pub var _recv: ?*const fn (notices: []Notice) void = null;
 pub var _allocator: std.mem.Allocator = undefined;
+pub var _watches: std.AutoHashMapUnmanaged(u64, *const fn (notices: []Notice) void) = .empty;
 
 export fn __range_watch() u32 {
     _meta = .{
@@ -34,7 +34,8 @@ pub const Notice = struct {
     ids: [][]const u8,
 };
 
-export fn __range_watch_recv() void {
+export fn __range_watch_recv(id: u64) void {
+    const recv = _watches.get(id) orelse return;
     var i: u32 = 0;
     const count = std.mem.readInt(u16, @ptrCast(&_buf[i]), .big);
     const notices = _allocator.alloc(Notice, count) catch unreachable;
@@ -45,25 +46,25 @@ export fn __range_watch_recv() void {
             .ids = _allocator.alloc([]const u8, std.mem.readInt(u16, @ptrCast(&_buf[i + 8]), .big)) catch unreachable,
         };
         i += 10;
-        for (n.ids) |*id| {
+        for (n.ids) |*notice_id| {
             const len = std.mem.readInt(u16, @ptrCast(&_buf[i]), .big);
             i += 2;
-            id.* = _buf[i .. i + len];
+            notice_id.* = _buf[i .. i + len];
             i += len;
         }
     }
-    if (_recv) |f| f(notices);
+    recv(notices);
 }
 
-pub extern "pantopic/ext-range-watch" fn __range_watch_queue() void;
-pub extern "pantopic/ext-range-watch" fn __range_watch_flush() void;
-pub extern "pantopic/ext-range-watch" fn __range_watch_reset() void;
-pub extern "pantopic/ext-range-watch" fn __range_watch_reserve() void;
-pub extern "pantopic/ext-range-watch" fn __range_watch_open() void;
-pub extern "pantopic/ext-range-watch" fn __range_watch_start() void;
-pub extern "pantopic/ext-range-watch" fn __range_watch_stop() void;
-pub extern "pantopic/ext-range-watch" fn __range_watch_group_start() void;
-pub extern "pantopic/ext-range-watch" fn __range_watch_group_stop() void;
+pub extern "pantopic/ext-range-watch" fn __range_watch_queue(id: u64) void;
+pub extern "pantopic/ext-range-watch" fn __range_watch_flush(id: u64) void;
+pub extern "pantopic/ext-range-watch" fn __range_watch_clear(id: u64) void;
+pub extern "pantopic/ext-range-watch" fn __range_watch_reserve(id: u64) void;
+pub extern "pantopic/ext-range-watch" fn __range_watch_open(id: u64) void;
+pub extern "pantopic/ext-range-watch" fn __range_watch_start(id: u64) void;
+pub extern "pantopic/ext-range-watch" fn __range_watch_stop(id: u64) void;
+pub extern "pantopic/ext-range-watch" fn __range_watch_group_start(id: u64) void;
+pub extern "pantopic/ext-range-watch" fn __range_watch_group_stop(id: u64) void;
 
 pub fn setData(b: []const u8) void {
     _buf_len = @intCast(b.len);

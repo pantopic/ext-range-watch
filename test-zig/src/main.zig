@@ -2,10 +2,13 @@ const std = @import("std");
 const range_watch = @import("range_watch");
 
 var arena_state = std.heap.ArenaAllocator.init(std.heap.wasm_allocator);
+var rw: range_watch.RangeWatch = undefined;
+var rw2: range_watch.RangeWatch = undefined;
 
 export fn _start() void {
     range_watch.init(arena_state.allocator());
-    range_watch.receive(recv) catch {};
+    rw = range_watch.RangeWatch.new(1, recv) catch unreachable;
+    rw2 = range_watch.RangeWatch.new(2, recv) catch unreachable;
 }
 
 fn recv(notices: []range_watch.Notice) void {
@@ -32,24 +35,24 @@ fn recv(notices: []range_watch.Notice) void {
 }
 
 export fn test_group_start() void {
-    range_watch.groupStart();
+    rw.groupStart();
 }
 
 export fn test_group_stop() void {
-    range_watch.groupStop();
+    rw.groupStop();
 }
 
 export fn test_emit(val: u32) void {
-    range_watch.queue(val, &.{
+    rw.queue(val, &.{
         "test-100",
         "test-200",
         "test-300",
     });
-    range_watch.flush() catch unreachable;
+    rw.flush() catch unreachable;
 }
 
 export fn test_queue(val: u32) void {
-    range_watch.queue(val, &.{
+    rw.queue(val, &.{
         "test-100",
         "test-200",
         "test-300",
@@ -57,11 +60,11 @@ export fn test_queue(val: u32) void {
 }
 
 export fn test_flush() void {
-    range_watch.flush() catch unreachable;
+    rw.flush() catch unreachable;
 }
 
 export fn test_clear() void {
-    range_watch.clear() catch unreachable;
+    rw.clear() catch unreachable;
 }
 
 export fn test_create(from: u32, to: u32) void {
@@ -69,13 +72,12 @@ export fn test_create(from: u32, to: u32) void {
     var fb: [32]u8 = undefined;
     var tb: [32]u8 = undefined;
     const id = watchID(&idb, from, to);
-    range_watch.open(id, key(&fb, from), key(&tb, to)) catch {};
-    range_watch.start(id) catch {};
+    rw.openStart(id, key(&fb, from), key(&tb, to)) catch {};
 }
 
 export fn test_reserve(from: u32, to: u32) void {
     var idb: [32]u8 = undefined;
-    range_watch.reserve(watchID(&idb, from, to)) catch {};
+    rw.reserve(watchID(&idb, from, to)) catch {};
 }
 
 export fn test_open(from: u32, to: u32) void {
@@ -83,23 +85,64 @@ export fn test_open(from: u32, to: u32) void {
     var fb: [32]u8 = undefined;
     var tb: [32]u8 = undefined;
     const id = watchID(&idb, from, to);
-    range_watch.open(id, key(&fb, from), key(&tb, to)) catch {};
+    rw.open(id, key(&fb, from), key(&tb, to)) catch {};
 }
 
 export fn test_start(from: u32, to: u32) void {
     var idb: [32]u8 = undefined;
-    range_watch.start(watchID(&idb, from, to)) catch {};
+    rw.start(watchID(&idb, from, to)) catch {};
 }
 
 export fn test_emit_2(val: u32) void {
     var kb: [32]u8 = undefined;
-    range_watch.queue(val, &.{key(&kb, val)});
-    range_watch.flush() catch unreachable;
+    rw.queue(val, &.{key(&kb, val)});
+    rw.flush() catch unreachable;
 }
 
 export fn test_stop(from: u32, to: u32) void {
     var idb: [32]u8 = undefined;
-    range_watch.stop(watchID(&idb, from, to)) catch {};
+    rw.stop(watchID(&idb, from, to)) catch {};
+}
+
+export fn test_2_group_start() void {
+    rw2.groupStart();
+}
+
+export fn test_2_group_stop() void {
+    rw2.groupStop();
+}
+
+export fn test_2_emit(val: u32) void {
+    rw2.queue(val, &.{
+        "test-100",
+        "test-200",
+        "test-300",
+    });
+    rw2.flush() catch unreachable;
+}
+
+export fn test_2_queue(val: u32) void {
+    rw2.queue(val, &.{
+        "test-100",
+        "test-200",
+        "test-300",
+    });
+}
+
+export fn test_2_flush() void {
+    rw2.flush() catch unreachable;
+}
+
+export fn test_2_clear() void {
+    rw2.clear() catch unreachable;
+}
+
+export fn test_2_create(from: u32, to: u32) void {
+    var idb: [32]u8 = undefined;
+    var fb: [32]u8 = undefined;
+    var tb: [32]u8 = undefined;
+    const id = watchID(&idb, from, to);
+    rw2.openStart(id, key(&fb, from), key(&tb, to)) catch {};
 }
 
 // ie. "100-200"

@@ -138,6 +138,9 @@ func testModule(t *testing.T, testwasm []byte) {
 		call("test_create", 100, 200)
 	})
 	t.Run("emit", func(t *testing.T) {
+		call("test_queue", 99)
+		call("test_clear")
+		call("test_flush")
 		call("test_emit", 1)
 		expect([]result{{1, []string{"100-200"}}})
 		call("test_create", 200, 300)
@@ -176,6 +179,15 @@ func testModule(t *testing.T, testwasm []byte) {
 		expect([]result{{0, nil}})
 		call("test_emit_2", 1900)
 		expect([]result{{1900, []string{"1000-2000"}}})
+	})
+	t.Run("multiple", func(t *testing.T) {
+		call("test_2_group_start")
+		call("test_2_create", 100, 200)
+		call("test_2_queue", 99)
+		call("test_2_clear")
+		call("test_2_flush")
+		call("test_2_emit", 1)
+		expect([]result{{1, []string{"100-200"}}})
 	})
 	t.Run("group_stop", func(t *testing.T) {
 		call("test_group_stop")

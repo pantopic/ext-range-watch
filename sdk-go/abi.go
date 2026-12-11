@@ -20,7 +20,7 @@ var (
 	_err    = make([]byte, int(_errCap))
 	meta    = make([]uint32, 7)
 
-	recv func(items []Notice)
+	m = make(map[uint64]*RangeWatch)
 )
 
 //export __range_watch
@@ -42,7 +42,11 @@ func __range_watch() (res uint32) {
 var notices []Notice
 
 //export __range_watch_recv
-func __range_watch_recv() {
+func __range_watch_recv(id uint64) {
+	w, ok := m[id]
+	if !ok {
+		return
+	}
 	notices = notices[:0]
 	var i uint32 = 2
 	count := binary.BigEndian.Uint16(_buf)
@@ -61,7 +65,7 @@ func __range_watch_recv() {
 		}
 		notices = append(notices, n)
 	}
-	recv(notices)
+	w.recv(notices)
 }
 
 func setData(b []byte) {
@@ -89,39 +93,39 @@ func appendKey(k []byte) bool {
 
 //go:wasm-module pantopic/ext-range-watch
 //export __range_watch_reserve
-func _reserve()
+func _reserve(uint64)
 
 //go:wasm-module pantopic/ext-range-watch
 //export __range_watch_open
-func _open()
+func _open(uint64)
 
 //go:wasm-module pantopic/ext-range-watch
 //export __range_watch_start
-func _start()
+func _start(uint64)
 
 //go:wasm-module pantopic/ext-range-watch
 //export __range_watch_stop
-func _stop()
+func _stop(uint64)
 
 //go:wasm-module pantopic/ext-range-watch
 //export __range_watch_queue
-func _queue()
+func _queue(uint64)
 
 //go:wasm-module pantopic/ext-range-watch
 //export __range_watch_flush
-func _flush()
+func _flush(uint64)
 
 //go:wasm-module pantopic/ext-range-watch
 //export __range_watch_clear
-func _clear()
+func _clear(uint64)
 
 //go:wasm-module pantopic/ext-range-watch
 //export __range_watch_group_start
-func _group_start()
+func _group_start(uint64)
 
 //go:wasm-module pantopic/ext-range-watch
 //export __range_watch_group_stop
-func _group_stop()
+func _group_stop(uint64)
 
 // Fix for lint rule `unusedfunc`
 var _ = __range_watch

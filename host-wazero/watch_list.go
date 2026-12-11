@@ -27,15 +27,20 @@ type watchList struct {
 	alerts     []alert
 	groupID    *atomic.Uint64
 	groups     map[uint64]*watchGroup
+	id         uint64
 	tree       *byteinterval.Tree[*watch]
+	ctxCancel  context.CancelFunc
 }
 
-func newWatchList(ctx context.Context) *watchList {
+func newWatchList(ctx context.Context, id uint64) *watchList {
+	ctx, cancel := context.WithCancel(ctx)
 	list := &watchList{
 		alertChan: make(chan []alert, 1e3),
 		groupID:   new(atomic.Uint64),
 		groups:    make(map[uint64]*watchGroup),
 		tree:      byteinterval.New[*watch](),
+		id:        id,
+		ctxCancel: cancel,
 	}
 	go func() {
 		var m = make(map[*watchGroup][]watchMsg)
@@ -85,4 +90,10 @@ func (list *watchList) flush() {
 
 func (list *watchList) clear() {
 	list.alerts = list.alerts[:0]
+}
+
+func (list *watchList) cancel() {
+	if list.ctxCancel != nil {
+		list.ctxCancel()
+	}
 }

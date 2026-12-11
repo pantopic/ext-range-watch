@@ -10,4 +10,8 @@ var (
 	ErrWatchClosed         = fmt.Errorf(`Watch closed`)
 	ErrWatchAlreadyOpen    = fmt.Errorf(`Watch already open`)
 	ErrWatchGroupNotActive = fmt.Errorf(`Watch group not active`)
+	ErrWatchListExists     = fmt.Errorf(`Watch list exists`)
+	ErrWatchListNotFound   = fmt.Errorf(`Watch list not found`)
+	ErrWatchGroupNotFound  = fmt.Errorf(`Watch group not found`)
+	ErrWatchGroupExists    = fmt.Errorf(`Watch group exists`)
 )
