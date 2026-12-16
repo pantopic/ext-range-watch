@@ -19,8 +19,8 @@ func newWatchListMap(ctx context.Context) *watchListMap {
 }
 
 func (m *watchListMap) get(id uint64) *watchList {
-	m.RLock()
-	defer m.RUnlock()
+	m.Lock()
+	defer m.Unlock()
 	if m.lists == nil {
 		m.lists = make(map[uint64]*watchList)
 	}
@@ -28,32 +28,4 @@ func (m *watchListMap) get(id uint64) *watchList {
 		m.lists[id] = newWatchList(m.ctx, id)
 	}
 	return m.lists[id]
-}
-
-func (m *watchListMap) cancel(id uint64) error {
-	m.Lock()
-	defer m.Unlock()
-	if m.lists == nil {
-		return ErrWatchListNotFound
-	}
-	list, exists := m.lists[id]
-	if !exists {
-		return ErrWatchListNotFound
-	}
-	list.cancel()
-	delete(m.lists, id)
-	return nil
-}
-
-func (m *watchListMap) reset() {
-	m.Lock()
-	defer m.Unlock()
-	if m.lists == nil {
-		return
-	}
-	for _, list := range m.lists {
-		list.cancel()
-	}
-	clear(m.lists)
-	return
 }
